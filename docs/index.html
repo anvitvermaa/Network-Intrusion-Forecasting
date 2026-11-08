@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Counting Flows, Not Transitions</title>
+<meta name="description" content="A forecastability audit of kill-chain stage prediction and the real-time streaming intrusion-detection pipeline that led to it. DSN4091 Capstone, VIT Bhopal."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--bg2:#161b22;--bg3:#21262d;
+  --border:#30363d;--text:#e6edf3;--muted:#8b949e;
+  --accent:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;--purple:#bc8cff;
+  --mono:'JetBrains Mono',monospace;
+}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;font-size:15px;line-height:1.7}
+
+/* NAV */
+nav{position:sticky;top:0;z-index:100;background:rgba(13,17,23,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:0;padding:0 2rem}
+.nav-brand{font-weight:700;font-size:.9rem;color:var(--text);padding:1rem 1.5rem 1rem 0;white-space:nowrap;border-right:1px solid var(--border);margin-right:.5rem}
+nav a{color:var(--muted);text-decoration:none;padding:.85rem .9rem;font-size:.85rem;font-weight:500;transition:color .15s;white-space:nowrap}
+nav a:hover,nav a.active{color:var(--text)}
+nav a.active{border-bottom:2px solid var(--accent)}
+.nav-cta{margin-left:auto;background:var(--accent);color:#0d1117!important;padding:.4rem 1rem!important;border-radius:6px;font-weight:600!important}
+.nav-cta:hover{opacity:.85}
+
+/* SECTIONS */
+.page{display:none;animation:fadeIn .2s ease}
+.page.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+/* HERO */
+.hero{padding:5rem 2rem 3.5rem;max-width:900px;margin:0 auto;text-align:left}
+.hero-label{font-size:.78rem;font-family:var(--mono);color:var(--accent);letter-spacing:.08em;text-transform:uppercase;margin-bottom:1.2rem}
+.hero h1{font-size:clamp(2rem,4vw,3.2rem);font-weight:700;line-height:1.15;margin-bottom:1rem;letter-spacing:-.03em}
+.hero .dek{font-size:1.1rem;color:var(--muted);max-width:640px;margin-bottom:2rem}
+.badges{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:2.5rem}
+.badge{background:var(--bg3);border:1px solid var(--border);border-radius:20px;padding:.25rem .75rem;font-size:.78rem;font-family:var(--mono);color:var(--muted)}
+.badge.g{color:var(--green);border-color:var(--green)}
+.cta-row{display:flex;gap:1rem;flex-wrap:wrap}
+.btn{padding:.6rem 1.4rem;border-radius:8px;font-size:.9rem;font-weight:600;text-decoration:none;transition:.15s}
+.btn-primary{background:var(--accent);color:#0d1117}
+.btn-primary:hover{opacity:.85}
+.btn-ghost{border:1px solid var(--border);color:var(--text)}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
+
+/* CONTENT */
+.content{max-width:900px;margin:0 auto;padding:2rem 2rem 6rem}
+.section{margin-bottom:3.5rem}
+.section-label{font-size:.75rem;font-family:var(--mono);color:var(--accent);letter-spacing:.1em;text-transform:uppercase;margin-bottom:.5rem}
+h2{font-size:1.4rem;font-weight:600;margin-bottom:.8rem;letter-spacing:-.02em}
+h3{font-size:1.05rem;font-weight:600;margin-bottom:.6rem;color:var(--text)}
+p{color:#c9d1d9;margin-bottom:1rem;max-width:72ch}
+.note{background:rgba(88,166,255,.08);border:1px solid rgba(88,166,255,.25);border-radius:8px;padding:1rem 1.2rem;font-size:.88rem;color:#c9d1d9;margin:1.2rem 0}
+.note.warn{background:rgba(210,153,34,.08);border-color:rgba(210,153,34,.3)}
+ul{padding-left:1.4rem;color:#c9d1d9}
+li{margin-bottom:.5rem}
+b{color:var(--text)}
+
+/* TABLES */
+.tbl-wrap{overflow-x:auto;margin:1rem 0 1.5rem;border-radius:8px;border:1px solid var(--border)}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th{background:var(--bg3);padding:.7rem 1rem;text-align:left;font-weight:600;color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border)}
+td{padding:.65rem 1rem;border-bottom:1px solid var(--border);color:#c9d1d9;vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.02)}
+.cap{font-size:.8rem;color:var(--muted);margin-top:.5rem;font-style:italic}
+
+/* PASS/FAIL */
+.pass{color:var(--green);font-weight:600}
+.fail{color:var(--red);font-weight:600}
+.warn-cell{color:var(--yellow);font-weight:600}
+.info-cell{color:var(--accent)}
+
+/* CODE */
+pre{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:1.2rem;font-family:var(--mono);font-size:.82rem;overflow-x:auto;margin:1rem 0;color:#c9d1d9;line-height:1.6}
+code{font-family:var(--mono);font-size:.83em;background:var(--bg3);padding:.1em .4em;border-radius:4px;color:var(--accent)}
+
+/* PIPELINE */
+.pipeline{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem;margin:1.5rem 0;padding:1.5rem;background:var(--bg2);border:1px solid var(--border);border-radius:12px}
+.pipe-box{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:.6rem 1rem;font-family:var(--mono);font-size:.8rem;text-align:center;min-width:120px}
+.pipe-box span{display:block;font-size:.7rem;color:var(--muted);margin-top:.2rem}
+.pipe-box.kafka{border-color:var(--red);color:var(--red)}
+.pipe-box.detect{border-color:#1f6feb;color:#58a6ff}
+.pipe-box.classify{border-color:var(--purple);color:var(--purple)}
+.pipe-box.forecast{border-color:var(--green);color:var(--green)}
+.pipe-box.dash{border-color:var(--yellow);color:var(--yellow)}
+.pipe-arrow{color:var(--muted);font-size:1.2rem;padding:0 .2rem}
+.pipe-label{font-size:.7rem;color:var(--muted);font-family:var(--mono)}
+
+/* STAT CARDS */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem;margin:1.5rem 0}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:1.2rem}
+.card-val{font-size:1.8rem;font-weight:700;font-family:var(--mono);color:var(--accent);line-height:1}
+.card-val.g{color:var(--green)}
+.card-val.r{color:var(--red)}
+.card-val.y{color:var(--yellow)}
+.card-label{font-size:.78rem;color:var(--muted);margin-top:.4rem}
+
+/* EXPANDERS */
+details{border:1px solid var(--border);border-radius:8px;margin:.7rem 0;overflow:hidden}
+summary{padding:.9rem 1rem;cursor:pointer;font-weight:500;font-size:.9rem;background:var(--bg2);list-style:none;display:flex;align-items:center;gap:.5rem}
+summary::before{content:"▶";font-size:.7rem;color:var(--muted);transition:.2s}
+details[open] summary::before{transform:rotate(90deg)}
+details .inner{padding:1rem 1.2rem;color:#c9d1d9;font-size:.9rem}
+
+/* MATH */
+.math{font-family:var(--mono);font-size:.88rem;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:1rem 1.4rem;margin:1rem 0;color:#e6edf3;overflow-x:auto}
+
+/* TERMINAL */
+.term{background:#0d1117;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin:1rem 0}
+.term-header{background:var(--bg3);padding:.5rem 1rem;display:flex;gap:.5rem;align-items:center}
+.term-dot{width:12px;height:12px;border-radius:50%}
+.term-body{padding:1rem 1.2rem;font-family:var(--mono);font-size:.82rem;color:#c9d1d9;line-height:1.7}
+.term-body .cmd{color:var(--accent)}
+.term-body .out{color:var(--muted)}
+
+/* FOOTER */
+footer{text-align:center;padding:3rem 2rem;color:var(--muted);font-size:.82rem;border-top:1px solid var(--border)}
+
+@media(max-width:640px){
+  nav{padding:0 1rem;overflow-x:auto}
+  .hero{padding:3rem 1rem 2rem}
+  .content{padding:1.5rem 1rem 4rem}
+  .pipeline{flex-direction:column}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand">NIF</div>
+  <a href="#" class="active" onclick="show('home',this)">Home</a>
+  <a href="#" onclick="show('system',this)">System</a>
+  <a href="#" onclick="show('method',this)">Method</a>
+  <a href="#" onclick="show('findings',this)">Findings</a>
+  <a href="#" onclick="show('limitations',this)">Limitations</a>
+  <a href="https://github.com/anvitvermaa/Network-Intrusion-Forecasting" target="_blank" class="nav-cta">GitHub ↗</a>
+</nav>
+
+<!-- ═══════════════════════════════ HOME ═══════════════════════════════ -->
+<div id="home" class="page active">
+<div class="hero">
+  <div class="hero-label">DSN4091 Capstone · VIT Bhopal University</div>
+  <h1>Counting Flows,<br>Not Transitions</h1>
+  <p class="dek">A forecastability audit of kill-chain stage prediction, and the streaming intrusion-detection pipeline that led to it.</p>
+  <div class="badges">
+    <span class="badge">Python 3.12</span>
+    <span class="badge">Apache Kafka</span>
+    <span class="badge">XGBoost</span>
+    <span class="badge">IsolationForest</span>
+    <span class="badge">HMM</span>
+    <span class="badge g">97.4% recall</span>
+    <span class="badge">0.13% false-alarm</span>
+  </div>
+  <div class="cta-row">
+    <a href="#" class="btn btn-primary" onclick="show('findings',document.querySelectorAll('nav a')[3])">Read the findings</a>
+    <a href="#" class="btn btn-ghost" onclick="show('method',document.querySelectorAll('nav a')[2])">See the method</a>
+    <a href="https://github.com/anvitvermaa/Network-Intrusion-Forecasting" target="_blank" class="btn btn-ghost">View on GitHub ↗</a>
+  </div>
+</div>
+
+<div class="content">
+  <div class="section">
+    <div class="section-label">The finding</div>
+    <h2>Forecasters that predict an attacker's next kill-chain stage report accuracies of 90% and more. On every public benchmark we tested, those numbers cannot be trusted.</h2>
+    <p>The answer is decided by how steps are counted and by how the data was scripted — not by the model. A one-line script ties the published AI on the same benchmarks.</p>
+  </div>
+
+  <div class="section">
+    <h3>DAPT2020 — 11 real attackers, leave-one-attacker-out</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Forecaster</th><th>Counted over every flow</th><th>Counted at the 11 real stage changes</th></tr></thead>
+        <tbody>
+          <tr><td>Persistence (next = current)</td><td>&gt;99%</td><td class="fail">0 of 11</td></tr>
+          <tr><td>Markov, fitted on every flow</td><td>&gt;99%</td><td class="fail">0 of 11</td></tr>
+          <tr><td>HMM recipe, refitted on every flow</td><td>&gt;99%</td><td class="fail">0 of 11</td></tr>
+          <tr><td>Markov, fitted on stage changes</td><td>&lt;1%</td><td class="pass">11 of 11</td></tr>
+          <tr><td>Advance one stage (1-line script)</td><td>&lt;1%</td><td class="pass">11 of 11</td></tr>
+          <tr><td><b>Deployed HMM (hand-written prior)</b></td><td>&lt;1%</td><td class="pass"><b>11 of 11</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Counting every flow makes "nothing changes" look perfect; counting only the moments an attacker actually moves reverses the ranking.</p>
+  </div>
+
+  <div class="section">
+    <h3>The problem</h3>
+    <p>A kill-chain forecaster watches an intrusion and predicts the attacker's next stage: reconnaissance, initial compromise, lateral movement, exfiltration. Published forecasters report high accuracy, but almost never say what a trivial rule would score on the same data, or how predictable the data is to begin with. Of the nine stage-forecasting papers we read in full, none compares with a trivial rule.</p>
+
+    <h3 style="margin-top:1.5rem">What we did</h3>
+    <p>We built a streaming intrusion pipeline that detects unusual network flows, names known attacks, and forecasts the next stage. Testing it honestly exposed two errors in our own evaluation, and led to the real question. We then audited stage forecasting on five sources of attack sequences with four one-line baselines and a forecastability check.</p>
+
+    <h3 style="margin-top:1.5rem">What we found</h3>
+    <ul>
+      <li><b>DAPT2020, real attackers.</b> All 11 stage changes follow textbook order, with zero uncertainty. "Advance one stage" is right 11 of 11 times. A Markov model is right 0 of 11 times when fitted on every flow and 11 of 11 when fitted on stage changes: what the model is trained and scored on decides the result.</li>
+      <li><b>The dataset behind a published forecaster.</b> On Ghafir et al.'s public data (2,286 stage changes), a lookup table of observed paths matches or beats the published HMM: 45.6% against 43.6% after two alerts, 95.5% against 93.3% after four.</li>
+      <li><b>Unraveled, six weeks of an emulated APT.</b> Half of all time windows contain two or more stages at once, so "the next stage" is not well defined, and the best method changes with the window size.</li>
+      <li><b>The pipeline itself.</b> On attack types absent from training, the classifier overrules 70.9% of the detector's correct port-scan alarms. On a second network, every detector ranks attacks only slightly above normal traffic (AUROC 0.59–0.68).</li>
+    </ul>
+
+    <h3 style="margin-top:1.5rem">What it means</h3>
+    <p>Public benchmarks cannot currently tell a good stage forecaster from a one-line rule. Before reporting forecasting accuracy, report trivial baselines, count at stage changes, and check how predictable the data is.</p>
+    <div class="note">Two errors in our own first evaluation were caught by exactly these checks: a training split that leaked the test day, and a forecasting test on simulated episodes built to follow the kill chain. Both are documented on the Limitations page.</div>
+  </div>
+</div>
+</div>
+
+<!-- ═══════════════════════════════ SYSTEM ═══════════════════════════════ -->
+<div id="system" class="page">
+<div class="hero">
+  <div class="hero-label">Architecture</div>
+  <h1>How the system works</h1>
+  <p class="dek">From raw network flows to a forecast of the attacker's next stage, in real time.</p>
+</div>
+<div class="content">
+
+  <div class="section">
+    <div class="pipeline">
+      <div class="pipe-box">CIC-IDS2017<span>2.5M flows</span></div>
+      <span class="pipe-arrow">→</span>
+      <div>
+        <div class="pipe-box">producer.py<span>39,000 msg/s</span></div>
+      </div>
+      <span class="pipe-arrow">→</span>
+      <div class="pipe-box kafka">Kafka<span>network-flow-data</span></div>
+      <span class="pipe-arrow">→</span>
+      <div class="pipe-box detect">A. Detect<span>Isolation Forest</span></div>
+      <span class="pipe-arrow">→</span>
+      <div class="pipe-box classify">B. Classify<span>XGBoost τ=0.999</span></div>
+      <span class="pipe-arrow">→</span>
+      <div class="pipe-box forecast">C. Forecast<span>HMM next stage</span></div>
+      <span class="pipe-arrow">→</span>
+      <div class="pipe-box dash">Dashboard<span>forecasts.jsonl</span></div>
+    </div>
+    <p class="cap">An animation of the architecture. Each record takes the route that the measured CIC-IDS2017 Friday proportions give it.</p>
+  </div>
+
+  <div class="section">
+    <h3>What each stage does</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Stage</th><th>What it does</th><th>Model</th></tr></thead>
+        <tbody>
+          <tr><td><b>A. Detect</b></td><td>Flags flows that look unlike normal traffic. Trained on normal traffic only (Mon–Wed). Acts as a bouncer — doesn't know what attacks look like, only what normal looks like.</td><td>Isolation Forest</td></tr>
+          <tr><td><b>B. Classify</b></td><td>Names the attack type, or answers <i>UNKNOWN_ATTACK</i> when its top probability is below τ = 0.999. This abstention threshold prevents closed-set misclassification of zero-day attacks.</td><td>XGBoost</td></tr>
+          <tr><td><b>C. Forecast</b></td><td>Maps attack class → kill-chain stage → predicts the attacker's next stage from a Bayesian transition matrix with a textbook prior (λ=15).</td><td>Hidden Markov Model</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Flows are replayed through Apache Kafka and scored as they arrive. The correctness gate matched offline and live predictions on 5,000/5,000 records (100%).</p>
+  </div>
+
+  <div class="section">
+    <h3>Fate of 1,871 flows — a typical run</h3>
+    <div class="cards">
+      <div class="card"><div class="card-val">1,871</div><div class="card-label">Total flows sent</div></div>
+      <div class="card"><div class="card-val y">922</div><div class="card-label">Flagged by Isolation Forest</div></div>
+      <div class="card"><div class="card-val">929</div><div class="card-label">Cleared by detector</div></div>
+      <div class="card"><div class="card-val r">440</div><div class="card-label">Overruled to normal by classifier</div></div>
+      <div class="card"><div class="card-val y">17</div><div class="card-label">Escalated as UNKNOWN_ATTACK</div></div>
+      <div class="card"><div class="card-val g">457</div><div class="card-label">Named with stage forecast</div></div>
+    </div>
+    <div class="note warn">Of the 440 flows overruled to "normal" by the classifier, 6 were real attacks — the classifier veto problem. Without the abstention threshold (τ=0.999), this veto rate on Port Scans is 70.9%.</div>
+  </div>
+
+  <div class="section">
+    <h3>Kill-chain stage mapping</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Attack type</th><th>Kill-chain stage</th></tr></thead>
+        <tbody>
+          <tr><td>Benign</td><td>NONE</td></tr>
+          <tr><td>Portscan</td><td>RECON</td></tr>
+          <tr><td>FTP/SSH-Patator, Web Attacks (SQLi, XSS, Brute Force), Heartbleed</td><td>INITIAL_COMPROMISE</td></tr>
+          <tr><td>Infiltration, Botnet</td><td>LATERAL_MOVEMENT</td></tr>
+          <tr><td>DDoS, DoS Hulk, DoS GoldenEye, DoS Slowloris, DoS Slowhttptest</td><td>EXFILTRATION</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><b>HMM transition forecasts (Bayesian prior λ=15):</b> RECON→INITIAL_COMPROMISE 70% · INITIAL_COMPROMISE→LATERAL_MOVEMENT 68% · LATERAL_MOVEMENT→EXFILTRATION 70%</p>
+  </div>
+
+  <div class="section">
+    <h3>Run the pipeline locally</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Terminal</th><th>Command</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td><code>cd streaming &amp;&amp; docker compose up -d</code></td><td>Starts Kafka</td></tr>
+          <tr><td>1</td><td><code>python streaming/pipeline_consumer.py --count 20000</code></td><td>Starts the scoring service</td></tr>
+          <tr><td>2</td><td><code>python streaming/producer.py --limit 20000 --rate 500</code></td><td>Streams 20,000 Friday flows into Kafka</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- ═══════════════════════════════ METHOD ═══════════════════════════════ -->
+<div id="method" class="page">
+<div class="hero">
+  <div class="hero-label">Methodology</div>
+  <h1>Method</h1>
+  <p class="dek">What we tested, on which data, and how we kept the tests honest.</p>
+</div>
+<div class="content">
+
+  <div class="section">
+    <div class="section-label">Data</div>
+    <h2>Five sources of attack sequences</h2>
+    <p>From fully scripted to the most realistic available.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Source</th><th>What it is</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td><b>CIC-IDS2017 (corrected)</b></td><td>Five days of lab traffic, 82 flow features. Trained Mon–Wed, calibrated Thu, tested Fri.</td><td>Detection, schedule audit</td></tr>
+          <tr><td><b>DAPT2020</b></td><td>86,691 flows from 11 attacker sources across five days, labelled by stage.</td><td>Forecasting audit, transfer test</td></tr>
+          <tr><td><b>Ghafir et al. alerts</b></td><td>3,676 synthetic alerts in 1,000 campaigns, released with a published HMM forecaster.</td><td>Published-result audit</td></tr>
+          <tr><td><b>Unraveled</b></td><td>6.88 million flows over six weeks; one APT group and one amateur attacker.</td><td>Concurrency audit</td></tr>
+          <tr><td><b>Our first evaluation</b></td><td>200 simulated episodes generated to follow kill-chain order.</td><td>Showing why it was circular</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">The key diagnostic</div>
+    <h2>The forecastability check</h2>
+    <p>Three numbers that say whether a dataset can tell forecasters apart at all. Let C(a, b) count how often stage a is followed by stage b.</p>
+    <div class="math">
+      H(S_{t+1} | S_t) = −∑_a [ C(a,·)/N · ∑_b C(a,b)/C(a,·) · log₂ C(a,b)/C(a,·) ]<br><br>
+      π★ = (1/N) · ∑_a max_b C(a,b)
+    </div>
+    <p>Zero bits of uncertainty means the next stage is fully determined: no forecaster can beat the trivial rule that encodes the order. Every quantity is computed twice — over every step and over stage changes only.</p>
+  </div>
+
+  <div class="section">
+    <h3>Baselines — every forecaster is compared with these rules that need no learning</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Rule</th><th>Prediction</th></tr></thead>
+        <tbody>
+          <tr><td><b>Persistence</b></td><td>The stage does not change.</td></tr>
+          <tr><td><b>Advance one stage</b></td><td>The attacker moves to the next stage in kill-chain order.</td></tr>
+          <tr><td><b>Majority next stage</b></td><td>The most common next stage in the training data.</td></tr>
+          <tr><td><b>First-order Markov</b></td><td>The most likely next stage given the current one, fitted on training sequences, either on every flow or on stage changes only.</td></tr>
+          <tr><td><b>Prefix lookup table</b></td><td>The most frequent continuation of the exact sequence seen so far (used for the published-forecaster audit).</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>Protocols — keeping the tests honest</h3>
+    <ul>
+      <li><b>Unseen attacks.</b> Every Friday attack label in CIC-IDS2017 is absent from training. Port scan and botnet are new families; DDoS is a variant of the DoS attacks seen on Wednesday.</li>
+      <li><b>Real attackers.</b> DAPT2020 uses leave-one-attacker-out: each attacker is held out while the rest are used for fitting.</li>
+      <li><b>Published result.</b> The Ghafir et al. data uses 20 repeated 50/50 splits, matching the paper's single 50/50 split.</li>
+      <li><b>Concurrent stages.</b> Unraveled is analysed in 1-hour, 6-hour and 1-day windows; baselines are fitted on the first half and scored on the second.</li>
+      <li><b>Uncertainty.</b> Exact Clopper–Pearson intervals for small counts, block bootstrap over attackers and hours for ranking scores, and five random seeds.</li>
+      <li><b>No peeking.</b> No threshold is chosen on test data, and predictions for the transfer experiment were written down before it ran.</li>
+    </ul>
+  </div>
+
+  <div class="section">
+    <h3>Temporal split (no data leakage)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Split</th><th>Days</th><th>Flows</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>Train</td><td>Mon–Wed</td><td>1,135,660</td><td>Model training only</td></tr>
+          <tr><td>Validation</td><td>Thursday</td><td>281,439</td><td>Threshold selection only (τ=0.999)</td></tr>
+          <tr><td>Test</td><td>Friday</td><td>370,259</td><td>Zero-day evaluation — DDoS, Botnet, Portscan never seen in training</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Train/test feature-vector hash overlap: 0.06%. No port/IP/flow-id metadata columns (D'hooge 2022 trap avoided).</p>
+  </div>
+
+</div>
+</div>
+
+<!-- ═══════════════════════════════ FINDINGS ═══════════════════════════════ -->
+<div id="findings" class="page">
+<div class="hero">
+  <div class="hero-label">Results</div>
+  <h1>Findings</h1>
+  <p class="dek">Every number produced by a script. Every claim backed by a confidence interval.</p>
+</div>
+<div class="content">
+
+  <div class="section">
+    <div class="section-label">Detection pipeline — Friday zero-day test</div>
+    <h2>Detection results</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Pipeline configuration</th><th>Recall</th><th>False-alarm rate</th><th>Alerts/day</th></tr></thead>
+        <tbody>
+          <tr><td>Earlier version — leaky random split</td><td>99.2%</td><td>0.0015%</td><td>4</td></tr>
+          <tr><td>Detector only</td><td>99.2%</td><td>31.0%</td><td>84,510</td></tr>
+          <tr><td>Detector + classifier</td><td>92.7%</td><td>0.0007%</td><td>2</td></tr>
+          <tr><td><b>Detector + classifier + abstain (τ=0.999)</b></td><td class="pass"><b>97.4%</b></td><td><b>0.130%</b></td><td><b>354</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">The abstention threshold recovers recall lost to classifier veto while keeping false alarms low enough to be operationally viable.</p>
+  </div>
+
+  <div class="section">
+    <h3>Per attack type — zero-day (never seen in training)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Attack</th><th>Recall</th><th>Precision</th><th>Abstain recall</th><th>AUROC</th></tr></thead>
+        <tbody>
+          <tr><td>DDoS (95,144 flows)</td><td class="pass">100%</td><td>95.0%</td><td>99.4%</td><td>0.913</td></tr>
+          <tr><td>Port scan (1,683 flows)</td><td>97.1%</td><td>3.4%</td><td>28.2%</td><td>0.804</td></tr>
+          <tr><td>Botnet (736 flows)</td><td class="warn-cell">9.0%</td><td>0%</td><td>0%</td><td>0.553</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note warn">Botnet recall is 9% because C2 traffic is statistically near-identical to benign (median duration 76,684 µs vs 66,331 µs, bytes/s 4,392 vs 4,483). This is a documented limitation, not a hidden one.</div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Forecastability audit</div>
+    <h2>How forecastable are the public datasets?</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Dataset</th><th>Stage changes</th><th>Distinct paths</th><th>Entropy (bits)</th><th>Fano ceiling</th></tr></thead>
+        <tbody>
+          <tr><td>Synthetic episodes (our 1st evaluation)</td><td>511</td><td>6</td><td>0.974</td><td>74.7%</td></tr>
+          <tr><td>CIC-IDS2017 weekly schedule</td><td>5</td><td>5</td><td>0.400</td><td>80.0%</td></tr>
+          <tr><td><b>DAPT2020, stage changes only</b></td><td><b>11</b></td><td><b>3</b></td><td class="pass"><b>0.000</b></td><td class="pass"><b>100%</b></td></tr>
+          <tr><td>Ghafir et al. published dataset</td><td>2,286</td><td>13</td><td>0.679</td><td>76.0%</td></tr>
+          <tr><td>Unraveled APT, 1-hour dominant stage</td><td>29</td><td>8</td><td>0.822</td><td>75.9%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">DAPT2020 has 0.000 bits of conditional entropy. The attackers always follow a perfectly scripted textbook path. The Fano ceiling of 100% means any method — including a 1-line script — can achieve perfect accuracy on this data.</p>
+  </div>
+
+  <div class="section">
+    <h3>Ghafir et al. — published HMM vs our methods (k-step accuracy)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Steps ahead</th><th>Published HMM</th><th>Markov (this run)</th><th>Prefix lookup top-1</th><th>Prefix lookup top-2</th></tr></thead>
+        <tbody>
+          <tr><td>2</td><td>43.6%</td><td>76.0%</td><td class="pass">45.6%</td><td>79.0%</td></tr>
+          <tr><td>3</td><td>—</td><td>—</td><td class="pass">75.2%</td><td>99.0%</td></tr>
+          <tr><td>4</td><td>93.3%</td><td>—</td><td class="pass">95.5%</td><td>95.5%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">A simple lookup table of observed paths matches or beats the published HMM — 45.6% vs 43.6% after two alerts, 95.5% vs 93.3% after four.</p>
+  </div>
+
+  <div class="section">
+    <h3>Unraveled — window-size sensitivity</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Window</th><th>Episodes</th><th>Multi-stage %</th><th>Changes</th><th>Distinct paths</th><th>Entropy</th><th>Best method</th></tr></thead>
+        <tbody>
+          <tr><td>1 hour</td><td>467</td><td>51%</td><td>29</td><td>8</td><td>0.822</td><td>advance one, 6 of 12</td></tr>
+          <tr><td>6 hours</td><td>94</td><td>50%</td><td>15</td><td>7</td><td>0.796</td><td>Markov, 6 of 7</td></tr>
+          <tr><td>1 day</td><td>32</td><td>50%</td><td>8</td><td>5</td><td>0.750</td><td>three-way tie, 2 of 6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Half of all time windows contain two or more stages at once. "The next stage" is not well defined, and the best method changes with the window size.</p>
+  </div>
+
+  <div class="section">
+    <h3>Transfer experiment — second network (DAPT2020)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Experiment</th><th>Recall</th><th>Precision</th><th>AUROC (95% CI)</th></tr></thead>
+        <tbody>
+          <tr><td>E1: Deployed as-is</td><td>94.1%</td><td>20.7%</td><td>0.676 (0.568–0.718)</td></tr>
+          <tr><td>E2: Retrained on shared features</td><td>63.9%</td><td>26.2%</td><td>0.642 ± 0.015</td></tr>
+          <tr><td>E3: Detector refitted on local normal</td><td>33.8%</td><td>7.8%</td><td class="warn-cell">0.600 ± 0.010</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">AUROC of 0.59–0.68 is barely above random chance (0.50). All intervals computed with block-bootstrapping (research/robustness_ci.py).</p>
+  </div>
+
+  <div class="section">
+    <div class="section-label">The 7-point audit</div>
+    <h2>Reality check results</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Check</th><th>CIC-IDS2017</th><th>DAPT2020</th><th>What it tests</th></tr></thead>
+        <tbody>
+          <tr><td>1. Headline vs. per attack type</td><td class="warn-cell">WARN</td><td class="fail">FAIL</td><td>Simpson's Paradox masking</td></tr>
+          <tr><td>2. False alerts per hour</td><td class="warn-cell">WARN</td><td class="fail">FAIL</td><td>Alert fatigue viability</td></tr>
+          <tr><td>3. Seen vs. unseen attack types</td><td class="info-cell">INFO</td><td class="info-cell">INFO</td><td>Zero-day generalization</td></tr>
+          <tr><td>4. Classifier veto of detector</td><td class="warn-cell">WARN</td><td class="fail">FAIL</td><td>Closed-set override problem</td></tr>
+          <tr><td>5. Ranking quality (AUROC) per type</td><td class="warn-cell">WARN</td><td class="fail">FAIL</td><td>Discrimination, not just accuracy</td></tr>
+          <tr><td>6. Identical rows in train and test</td><td class="pass">PASS</td><td>—</td><td>Data leakage</td></tr>
+          <tr><td>7. Can stage data test forecasting?</td><td class="fail">FAIL</td><td class="fail">FAIL</td><td>Forecastability precondition</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- ═══════════════════════════════ LIMITATIONS ═══════════════════════════════ -->
+<div id="limitations" class="page">
+<div class="hero">
+  <div class="hero-label">Honesty</div>
+  <h1>Limitations &amp; Corrections</h1>
+  <p class="dek">What this work does not show, and every error we found in our own evaluation.</p>
+</div>
+<div class="content">
+
+  <div class="section">
+    <h3>What we do not claim</h3>
+    <ul>
+      <li>That kill-chain forecasting is impossible. Our findings concern what public benchmarks can and cannot show.</li>
+      <li>A new detector or forecaster. The pipeline is the case study that led to the audit.</li>
+      <li>Anything about real-world campaigns. All four datasets are laboratory or synthetic captures.</li>
+    </ul>
+  </div>
+
+  <div class="section">
+    <h3>Threats to validity</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Threat</th><th>What it means for the results</th></tr></thead>
+        <tbody>
+          <tr><td><b>Small samples</b></td><td>DAPT2020 has 11 stage changes and CIC-IDS2017 five. Intervals are wide (72–100% for 11 of 11), and we claim no differences between methods that tie.</td></tr>
+          <tr><td><b>One campaign</b></td><td>Unraveled contains a single APT campaign, so its baselines are compared on at most 12 test changes.</td></tr>
+          <tr><td><b>Published result</b></td><td>For Ghafir et al. we compare with their reported accuracies, not a re-implementation. Their HMM's states do not match the released step labels exactly, and the public data lacks their 2,300 uncorrelated alerts.</td></tr>
+          <tr><td><b>Stage labels</b></td><td>Stages are assigned by attack type. In Unraveled, "Maintain Access" appears as an activity of lateral movement although its documentation lists it as a stage.</td></tr>
+          <tr><td><b>Dependence between flows</b></td><td>Flows from one attacker are not independent. Ranking-score intervals therefore resample whole attackers and hours.</td></tr>
+          <tr><td><b>Survey coverage</b></td><td>The survey was targeted, not systematic, and covers only the 11 papers we could read in full.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Corrections log</div>
+    <h2>Seven errors caught by our own checks</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>What was wrong</th><th>How it was found</th><th>What changed</th></tr></thead>
+        <tbody>
+          <tr><td>The classifier was trained on a random split that included the test day.</td><td>A time-ordered split.</td><td>Unseen-attack recall fell from an inflated 99.2% to the honest figures on the Findings page.</td></tr>
+          <tr><td>The forecaster was evaluated on simulated episodes generated to follow kill-chain order.</td><td>The "advance one stage" baseline.</td><td>Replaced with real attacker sequences from DAPT2020 and three further sources.</td></tr>
+          <tr><td>The audit tool averaged the classifier veto over attack types and passed our own system.</td><td>Running the tool on our own predictions.</td><td>Every attack type is now checked separately.</td></tr>
+          <tr><td>The paper first quoted Ghafir et al.'s two-guess accuracies as plain accuracy.</td><td>Reading the original paper's results table.</td><td>Single- and two-guess accuracies are now reported separately.</td></tr>
+          <tr><td>A cited preprint had been withdrawn by its authors.</td><td>Checking every reference against its source.</td><td>Removed and replaced with verified work.</td></tr>
+          <tr><td>The fitted Markov model on DAPT2020 was trained only on every flow.</td><td>A review of our own claims.</td><td>Added the same model fitted on stage changes (11 of 11), and reworded the claim.</td></tr>
+          <tr><td>Tied baselines were broken in an order that varied between runs.</td><td>Two machines disagreeing on one score.</td><td>Ties are now broken deterministically.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <h3>Questions an examiner might ask</h3>
+
+    <details>
+      <summary>Your forecaster ties a one-line rule. Isn't it broken?</summary>
+      <div class="inner">No. On DAPT2020 every real stage change follows textbook order, so the rule is already perfect and nothing can beat it. The forecaster ties it because its prior encodes the same order. That is a property of the benchmark, which the forecastability check measures.</div>
+    </details>
+
+    <details>
+      <summary>Isn't the Markov model's 0 of 11 unfair?</summary>
+      <div class="inner">Yes, if it stood alone, which is why we report both versions. Fitted on every flow it learns that attackers stay put; fitted on stage changes it scores 11 of 11, exactly like the rule. Either way it shows no forecasting skill, and what it is trained on decides the result.</div>
+    </details>
+
+    <details>
+      <summary>Why should anyone trust the comparison with a published paper?</summary>
+      <div class="inner">We say exactly where it is weaker: we use their reported numbers, our grouping of alerts is perfect, and part of their data is not public. Even with those caveats, a table that memorises paths reaches their accuracy.</div>
+    </details>
+
+    <details>
+      <summary>Is the detection result a zero-day result?</summary>
+      <div class="inner">Port scan and botnet are new families. DDoS is a variant of DoS attacks seen in training, which is why the classifier still catches it, and why the headline recall is dominated by it.</div>
+    </details>
+
+    <details>
+      <summary>How do we know these numbers are real?</summary>
+      <div class="inner">Every number is produced by a script in the research/ directory of the repository, with a fixed random seed, and can be reproduced by running the scripts in order on the same datasets.</div>
+    </details>
+  </div>
+
+</div>
+</div>
+
+<footer>
+  <p><b>Counting Flows, Not Transitions</b> — DSN4091 Capstone, VIT Bhopal University, 2026</p>
+  <p style="margin-top:.5rem">"Public benchmarks cannot currently tell a good stage forecaster from a one-line rule."</p>
+  <p style="margin-top:.5rem"><a href="https://github.com/anvitvermaa/Network-Intrusion-Forecasting" target="_blank" style="color:var(--accent);text-decoration:none">GitHub Repository ↗</a></p>
+</footer>
+
+<script>
+function show(id, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  if (el) el.classList.add('active');
+  window.scrollTo(0, 0);
+  return false;
+}
+</script>
+</body>
+</html>
