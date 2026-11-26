@@ -261,53 +261,128 @@ footer a{color:var(--blue);text-decoration:none}
   <div class="mast-title">How the system works</div>
   <div class="mast-dek">From raw network flows to a forecast of the attacker&rsquo;s next stage, in real time.</div>
 
-  <div class="diagram-wrap">
-    <div class="flow">
-      <div class="flow-stage">
-        <div class="flow-box"><strong>Traffic</strong><span>CIC-IDS2017</span><span style="margin-top:.3rem;font-weight:600;color:var(--blue)">1,871 sent</span></div>
-      </div>
-      <div class="flow-arrow"><div class="flow-arrow-line">→</div></div>
-      <div class="flow-stage">
-        <div class="flow-box"><strong>Producer</strong><span>producer.py</span><span style="margin-top:.3rem;color:var(--muted)">publishes flows</span></div>
-      </div>
-      <div class="flow-arrow"><div class="flow-arrow-line">→</div></div>
-      <div class="flow-stage">
-        <div class="flow-box kafka"><strong>Kafka: flows</strong><span>ordered log</span><span style="margin-top:.3rem;font-weight:600">offset 1,871</span></div>
-      </div>
-      <div class="flow-arrow"><div class="flow-arrow-line">→</div></div>
-      <div class="flow-stage">
-        <div class="flow-box detect"><strong>A. Detect</strong><span>Isolation Forest</span><span style="margin-top:.3rem;font-weight:600;color:var(--blue)">922 flagged</span></div>
-      </div>
-      <div class="flow-arrow"><div class="flow-arrow-line">→</div></div>
-      <div class="flow-stage">
-        <div class="flow-box classify"><strong>B. Classify</strong><span>XGBoost, abstain</span><span style="margin-top:.3rem;font-weight:600;color:#5B3A8C">459 named</span></div>
-      </div>
-      <div class="flow-arrow"><div class="flow-arrow-line">→</div></div>
-      <div class="flow-stage">
-        <div class="flow-box forecast"><strong>C. Forecast</strong><span>HMM, next stage</span><span style="margin-top:.3rem;font-weight:600;color:var(--green)">459 forecasts</span></div>
-      </div>
-      <div class="flow-arrow"><div class="flow-arrow-line">→</div></div>
-      <div class="flow-stage">
-        <div class="flow-box dash"><strong>Dashboard</strong><span>alerts and response</span></div>
-      </div>
-    </div>
-  </div>
+  <!-- ANIMATED DIAGRAM — ported from webapp/_diagram.py -->
+  <style>
+    .diag-bar{display:flex;gap:10px;align-items:baseline;margin:0 0 8px 0;font-size:.9rem;color:var(--muted);flex-wrap:wrap}
+    .diag-bar button{font-family:'Newsreader',Georgia,serif;font-size:.9rem;background:var(--blue);color:#FBF8F1;border:0;border-radius:3px;padding:5px 13px;cursor:pointer}
+    .diag-bar button:hover{background:#1A3652}
+    .diag-svg-wrap{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:8px 4px 4px;overflow-x:auto}
+    .diag-svg-wrap svg{width:100%;min-width:700px;height:auto;display:block}
+    .dnode rect{fill:var(--sheet);stroke:var(--ink);stroke-width:1.2;cursor:pointer}
+    .dnode:hover rect,.dnode.on rect{stroke:var(--blue);stroke-width:2.4}
+    .dt{font-size:20px;font-weight:600;fill:var(--ink);pointer-events:none}
+    .ds{font-size:14px;fill:var(--muted);pointer-events:none}
+    .dc{font-size:14px;fill:var(--blue);font-weight:600;pointer-events:none;font-variant-numeric:tabular-nums}
+    .dlab{font-size:14px;fill:var(--ink);text-anchor:middle}
+    .dcnt{font-size:17px;fill:var(--blue);font-weight:600;text-anchor:middle;font-variant-numeric:tabular-nums}
+    .dbox{fill:none;stroke:var(--ink);stroke-dasharray:5 4;stroke-width:1}
+    .dboxlab{font-size:13px;fill:var(--muted);font-style:italic}
+    .dedge{stroke:var(--ink);stroke-width:1.2;fill:none}
+    .ddrop{stroke:var(--rule);stroke-width:1.4;stroke-dasharray:3 3;fill:none}
+    .dlog{fill:var(--sheet);stroke:var(--ink);stroke-width:1.2}
+    .dseg{stroke:var(--rule);stroke-width:1}
+    .dpanel{border-left:3px solid var(--blue);background:var(--sheet);padding:10px 14px;margin:8px 0 4px;min-height:56px;font-size:1rem;line-height:1.55;max-width:72em}
+    .dpanel b{font-weight:600}
+  </style>
 
-  <div class="fate-row">
-    <dl class="fate-cell">
-      <dt>929</dt><dd>Cleared by detector<br><small>4 missed attacks</small></dd>
-    </dl>
-    <dl class="fate-cell red">
-      <dt>440</dt><dd>Overruled to normal<br><small>6 were attacks</small></dd>
-    </dl>
-    <dl class="fate-cell blue">
-      <dt>17</dt><dd>Escalated as unknown</dd>
-    </dl>
-    <dl class="fate-cell green">
-      <dt>457</dt><dd>Named, with stage forecast</dd>
-    </dl>
+  <div class="diag-bar">
+    <button id="d_pp">Pause</button>
+    <button id="d_rs">Reset counts</button>
+    <span>One dot = one flow. &nbsp;<svg width="10" height="10" style="vertical-align:middle"><circle cx="5" cy="5" r="5" fill="#A39A8A"/></svg> normal &nbsp;<svg width="10" height="10" style="vertical-align:middle"><circle cx="5" cy="5" r="5" fill="#9B2C2C"/></svg> attack &mdash; proportions are the real CIC-IDS2017 Friday results.</span>
   </div>
-  <p class="cap">A red dot in a cleared bin is a missed attack. The overruled bin shows the classifier veto problem: without the abstention threshold (&tau;&nbsp;=&nbsp;0.999), the classifier overrules 70.9% of the detector&rsquo;s correct port-scan alarms.</p>
+  <div class="diag-svg-wrap">
+    <svg id="d_svg" viewBox="0 92 1200 418" role="img" aria-label="Animated pipeline: flows travel from traffic source through producer and Kafka into the scoring service, then to the dashboard">
+      <defs><marker id="d_ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1F1D1A"/></marker></defs>
+      <!-- dashed scoring-service box -->
+      <rect class="dbox" x="578" y="100" width="604" height="234" rx="4"/>
+      <text class="dboxlab" x="594" y="124">Scoring service, streaming/pipeline_consumer.py</text>
+      <!-- edges -->
+      <path class="dedge" d="M170 210 H203" marker-end="url(#d_ar)"/>
+      <path class="dedge" d="M345 210 H378" marker-end="url(#d_ar)"/>
+      <path class="dedge" d="M540 210 H598" marker-end="url(#d_ar)"/>
+      <path class="dedge" d="M760 210 H798" marker-end="url(#d_ar)"/>
+      <path class="dedge" d="M960 210 H998" marker-end="url(#d_ar)"/>
+      <!-- drop lines -->
+      <path class="ddrop" d="M680 262 V445"/><path class="ddrop" d="M820 262 V445"/><path class="ddrop" d="M940 262 V445"/><path class="ddrop" d="M1080 262 V445"/>
+      <!-- verdict arrow to dashboard -->
+      <path class="dedge" d="M578 460 H544" marker-end="url(#d_ar)"/>
+      <!-- dots layer -->
+      <g id="d_dots"></g>
+      <!-- verdict log bar -->
+      <rect class="dlog" x="578" y="445" width="604" height="30"/>
+      <g id="d_segs"></g>
+      <text class="ds" x="578" y="497">Kafka topic: verdicts</text>
+      <text class="dc" id="d_c_out" x="1182" y="497" text-anchor="end">0 published</text>
+      <!-- drop bucket labels -->
+      <text class="dlab" x="680" y="356">Cleared by</text><text class="dlab" x="680" y="374">detector</text>
+      <text class="dcnt" id="d_n_a" x="680" y="398">0</text><text class="ds" id="d_m_a" x="680" y="420" text-anchor="middle"></text>
+      <text class="dlab" x="820" y="356">Overruled</text><text class="dlab" x="820" y="374">to normal</text>
+      <text class="dcnt" id="d_n_v" x="820" y="398">0</text><text class="ds" id="d_m_v" x="820" y="420" text-anchor="middle"></text>
+      <text class="dlab" x="940" y="356">Escalated</text><text class="dlab" x="940" y="374">as unknown</text>
+      <text class="dcnt" id="d_n_u" x="940" y="398">0</text><text class="ds" id="d_m_u" x="940" y="420" text-anchor="middle"></text>
+      <text class="dlab" x="1080" y="356">Named, with</text><text class="dlab" x="1080" y="374">stage forecast</text>
+      <text class="dcnt" id="d_n_n" x="1080" y="398">0</text><text class="ds" id="d_m_n" x="1080" y="420" text-anchor="middle"></text>
+      <!-- nodes — click for info -->
+      <g class="dnode" data-k="src" tabindex="0"><rect x="20" y="158" width="150" height="104" rx="3"/><text class="dt" x="34" y="192">Traffic</text><text class="ds" x="34" y="216">CIC-IDS2017</text><text class="dc" id="d_c_src" x="34" y="242">0 sent</text></g>
+      <g class="dnode" data-k="prod" tabindex="0"><rect x="205" y="158" width="140" height="104" rx="3"/><text class="dt" x="219" y="192">Producer</text><text class="ds" x="219" y="216">producer.py</text><text class="dc" x="219" y="242">publishes flows</text></g>
+      <g class="dnode" data-k="kin" tabindex="0"><rect x="380" y="158" width="160" height="104" rx="3"/><text class="dt" x="394" y="192">Kafka: flows</text><text class="ds" x="394" y="216">ordered log</text><text class="dc" id="d_c_off" x="394" y="242">offset 0</text></g>
+      <g class="dnode" data-k="a" tabindex="0"><rect x="600" y="158" width="160" height="104" rx="3"/><text class="dt" x="614" y="192">A. Detect</text><text class="ds" x="614" y="216">Isolation Forest</text><text class="dc" id="d_c_a" x="614" y="242">0 flagged</text></g>
+      <g class="dnode" data-k="b" tabindex="0"><rect x="800" y="158" width="160" height="104" rx="3"/><text class="dt" x="814" y="192">B. Classify</text><text class="ds" x="814" y="216">XGBoost, abstain</text><text class="dc" id="d_c_b" x="814" y="242">0 named</text></g>
+      <g class="dnode" data-k="c" tabindex="0"><rect x="1000" y="158" width="160" height="104" rx="3"/><text class="dt" x="1014" y="192">C. Forecast</text><text class="ds" x="1014" y="216">HMM, next stage</text><text class="dc" id="d_c_c" x="1014" y="242">0 forecasts</text></g>
+      <g class="dnode" data-k="dash" tabindex="0"><rect x="364" y="425" width="180" height="70" rx="3"/><text class="dt" x="378" y="455">Dashboard</text><text class="ds" x="378" y="477">alerts and response</text></g>
+      <!-- legend -->
+      <circle cx="34" cy="455" r="6" fill="#A39A8A"/><text class="ds" x="48" y="460">normal flow</text>
+      <circle cx="160" cy="455" r="6" fill="#9B2C2C"/><text class="ds" x="174" y="460">attack flow</text>
+      <text class="ds" x="20" y="490">A red dot in a cleared bin</text><text class="ds" x="20" y="508">is a missed attack.</text>
+    </svg>
+  </div>
+  <div class="dpanel" id="d_panel"><b>Click any box</b> to see what it does, which file runs it, and what it achieved on unseen Friday traffic.</div>
+
+  <script>
+  (function(){
+    const INFO = {
+      src: "<b>Friday traffic.</b> The test day of CIC-IDS2017 (corrected): 370,259 flows, 26% of them attacks: DDoS, port scan and botnet. None of these attack labels appears in training. Each flow is one row of 82 features.",
+      prod: "<b>Producer</b> (streaming/producer.py) reads the flows and publishes them to Kafka at a set rate, as a network sensor would — for example 500 flows per second.",
+      kin: "<b>Kafka topic &ldquo;flows&rdquo;.</b> An ordered, durable log. The producer and scorer never wait for each other, and nothing is lost if the scorer is briefly slower. Kafka sustained 39,000 messages per second in our replay test.",
+      a: "<b>A. Detect: Isolation Forest</b>, trained on normal traffic only. It flags flows that look unusual. On Friday it flags 99.2% of attack flows, but also 31.0% of normal flows, so it cannot raise alarms on its own.",
+      b: "<b>B. Classify: XGBoost.</b> Names the attack type of every flagged flow. When its top probability is below 0.999, it answers UNKNOWN_ATTACK and escalates instead of guessing. It removes almost all false alarms (354 of 272,696 normal flows remain), but it also overrules 70.9% of the detector's correct port-scan alarms and every botnet alarm.",
+      c: "<b>C. Forecast: hidden Markov model.</b> Maps the attack class to a kill-chain stage and predicts the next one, using a prior that encodes the textbook order. On every public benchmark we tested, this cannot be told apart from the one-line rule &ldquo;advance one stage&rdquo; &mdash; see Findings.",
+      dash: "<b>Dashboard.</b> Reads the verdicts and shows alerts, forecasts and a simulated response. streaming/pipeline_consumer.py writes verdicts to streaming/forecasts.jsonl in real time."
+    };
+    const panel = document.getElementById('d_panel');
+    document.querySelectorAll('.dnode').forEach(g => {
+      const show = () => { document.querySelectorAll('.dnode').forEach(n => n.classList.remove('on')); g.classList.add('on'); panel.innerHTML = INFO[g.dataset.k] || ''; };
+      g.addEventListener('click', show);
+      g.addEventListener('keydown', e => { if (e.key==='Enter'||e.key===' '){e.preventDefault();show();} });
+    });
+    // tick marks on verdict log bar
+    const segsG = document.getElementById('d_segs');
+    for (let x=590; x<1182; x+=12){ const l=document.createElementNS('http://www.w3.org/2000/svg','line'); l.setAttribute('class','dseg'); l.setAttribute('x1',x);l.setAttribute('x2',x);l.setAttribute('y1',446);l.setAttribute('y2',474); segsG.appendChild(l); }
+    // Animation
+    const P_ATTACK=0.263;
+    const OUT_NORMAL=[["a",0.690],["v",0.3087],["u",0.0010],["n",0.0003]];
+    const OUT_ATTACK=[["a",0.008],["v",0.018],["u",0.047],["n",0.927]];
+    const S=[95,210],PR=[275,210],K=[460,210],A=[680,210],B=[880,210],C=[1080,210],END=[470,460];
+    const PATHS={a:[S,PR,K,A,[680,250],[680,460],END],v:[S,PR,K,A,B,[820,250],[820,460],END],u:[S,PR,K,A,B,[940,250],[940,460],END],n:[S,PR,K,A,B,C,[1080,250],[1080,460],END]};
+    const DROP_INDEX={a:5,v:6,u:6,n:7};
+    const counts={sent:0,off:0,flag:0,named:0,fc:0,out:0,a:0,v:0,u:0,n:0,ma:0,mv:0,mu:0,mn:0};
+    function pick(table){let r=Math.random(),acc=0;for(const[k,p]of table){acc+=p;if(r<acc)return k;}return table[0][0];}
+    function lens(pts){const L=[];for(let i=1;i<pts.length;i++)L.push(Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return L;}
+    const dotsG=document.getElementById('d_dots'); const dots=[];
+    function spawn(){const atk=Math.random()<P_ATTACK;const out=pick(atk?OUT_ATTACK:OUT_NORMAL);const el=document.createElementNS('http://www.w3.org/2000/svg','circle');el.setAttribute('r',4.2);el.setAttribute('fill',atk?'#9B2C2C':'#A39A8A');dotsG.appendChild(el);dots.push({el,atk,out,pts:PATHS[out],L:lens(PATHS[out]),seg:0,t:0,done:{}});counts.sent++;counts.off++;}
+    function passed(d,idx){if(d.done[idx])return;d.done[idx]=true;if(idx===3&&d.out!=='a')counts.flag++;if(idx===4&&d.out==='n')counts.named++;if(idx===5&&d.out==='n')counts.fc++;if(idx===DROP_INDEX[d.out]){counts[d.out]++;counts.out++;if((d.atk&&d.out!=='n'&&d.out!=='u')||(!d.atk&&(d.out==='n'||d.out==='u')))counts['m'+d.out]++;}}
+    function txt(id,v){const el=document.getElementById(id);if(el)el.textContent=v;}
+    function render(){txt('d_c_src',counts.sent.toLocaleString()+' sent');txt('d_c_off','offset '+counts.off.toLocaleString());txt('d_c_a',counts.flag.toLocaleString()+' flagged');txt('d_c_b',counts.named.toLocaleString()+' named');txt('d_c_c',counts.fc.toLocaleString()+' forecasts');txt('d_c_out',counts.out.toLocaleString()+' published');for(const k of['a','v','u','n'])txt('d_n_'+k,counts[k].toLocaleString());txt('d_m_a',counts.ma?counts.ma+' missed attacks':'');txt('d_m_v',counts.mv?counts.mv+' were attacks':'');txt('d_m_u',counts.mu?counts.mu+' were normal':'');txt('d_m_n',counts.mn?counts.mn+' false alarms':'');}
+    let running=!window.matchMedia('(prefers-reduced-motion: reduce)').matches,last=0,acc2=0;
+    const SPEED=230;
+    function step(ts){const dt=last?Math.min((ts-last)/1000,0.05):0;last=ts;if(running){acc2+=dt;while(acc2>0.16){acc2-=0.16;if(dots.length<140)spawn();}for(let i=dots.length-1;i>=0;i--){const d=dots[i];let move=SPEED*dt;while(move>0&&d.seg<d.L.length){const rem=d.L[d.seg]*(1-d.t);if(move>=rem){move-=rem;d.seg++;d.t=0;passed(d,d.seg);}else{d.t+=move/d.L[d.seg];move=0;}}if(d.seg>=d.L.length){d.el.remove();dots.splice(i,1);continue;}const a=d.pts[d.seg],b=d.pts[d.seg+1];d.el.setAttribute('cx',a[0]+(b[0]-a[0])*d.t);d.el.setAttribute('cy',a[1]+(b[1]-a[1])*d.t);}render();}requestAnimationFrame(step);}
+    const pp=document.getElementById('d_pp');
+    function setBtn(){pp.textContent=running?'Pause':'Play';}
+    pp.onclick=()=>{running=!running;last=0;setBtn();};
+    document.getElementById('d_rs').onclick=()=>{for(const k in counts)counts[k]=0;render();};
+    setBtn();render();requestAnimationFrame(step);
+  })();
+  </script>
 
   <h2 class="sec">The three stages</h2>
   <table class="led">
